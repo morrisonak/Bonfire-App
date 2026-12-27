@@ -4,6 +4,8 @@ A procurement opportunity aggregator that pulls open solicitations from 50+ gove
 
 [Open the live app](https://bonfire-app.jmorrison.workers.dev/)
 
+![Open procurement opportunities with agency, date and status filters](docs/overview.jpg)
+
 ## Features
 
 - **Multi-Agency Aggregation** - Fetches open opportunities from 50+ agencies in a single view
