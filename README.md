@@ -2,6 +2,8 @@
 
 A procurement opportunity aggregator that pulls open solicitations from 50+ government and public agency portals powered by Bonfire Hub. Search, filter, sort, and export opportunities across federal, state, county, city, university, healthcare, transit, and utility agencies.
 
+[Open the live app](https://bonfire-app.jmorrison.workers.dev/)
+
 ## Features
 
 - **Multi-Agency Aggregation** - Fetches open opportunities from 50+ agencies in a single view
@@ -35,7 +37,7 @@ A procurement opportunity aggregator that pulls open solicitations from 50+ gove
 ### Installation
 
 ```bash
-bun install
+bun install --frozen-lockfile
 ```
 
 ### Database Setup
@@ -51,6 +53,17 @@ bun run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173).
+
+### Verify changes locally
+
+Run the same checks as CI before deploying.
+
+```bash
+bun run typecheck
+bun run lint
+bun run test
+bun run build
+```
 
 ### Production
 
