@@ -1,3 +1,9 @@
+// Interpret offset-free portal values consistently in Workers and in browsers.
+export function portalDate(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? value.replace(" ","T")+"Z" : value);
+}
+
 /**
  * Date utility functions for formatting and calculations
  */
@@ -9,8 +15,9 @@
  */
 export function formatCloseDate(dateString: string): string {
   try {
-    const date = new Date(dateString);
+    const date = portalDate(dateString);
     return date.toLocaleDateString("en-US", {
+      timeZone: "UTC",
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -27,7 +34,7 @@ export function formatCloseDate(dateString: string): string {
  */
 export function getRelativeDate(dateString: string): string {
   try {
-    const date = new Date(dateString);
+    const date = portalDate(dateString);
     const now = new Date();
     const diffInMs = date.getTime() - now.getTime();
     const diffInDays = Math.ceil(diffInMs / (1000 * 60 * 60 * 24));
@@ -58,7 +65,7 @@ export function getRelativeDate(dateString: string): string {
  */
 export function getDaysUntilClose(dateString: string): number {
   try {
-    const date = new Date(dateString);
+    const date = portalDate(dateString);
     const now = new Date();
     const diffInMs = date.getTime() - now.getTime();
     return Math.ceil(diffInMs / (1000 * 60 * 60 * 24));

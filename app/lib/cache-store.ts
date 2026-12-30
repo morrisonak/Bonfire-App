@@ -11,12 +11,15 @@ import type { AgencyData } from "./types";
 
 export interface CachedAgency {
   data: AgencyData;
+  status: string;
   fetchedAt: number; // epoch ms when this row was last refreshed
 }
 
 interface AgencyCacheRow {
   agency_name: string;
-  response_data: string;
+  last_error: string | null;
+  expires_at: number;
+  response_data: string | null;
   fetched_at: number;
 }
 
@@ -24,21 +27,71 @@ interface AgencyCacheRow {
  * Read every cached agency in a single query, keyed by agency name.
  * Corrupt rows are skipped rather than failing the whole read.
  */
-export async function readCachedAgencies(
-  db: D1Database
-): Promise<Map<string, CachedAgency>> {
+export async function readCachedAgencies(db: D1Database): Promise<Map<string, CachedAgency>> {
   const map = new Map<string, CachedAgency>();
   try {
     const { results } = await db
       .prepare(
-        "SELECT agency_name, response_data, fetched_at FROM agency_cache"
+        `SELECT d.agency_name,c.response_data,c.fetched_at,c.expires_at,d.last_error
+         FROM agency_directory d LEFT JOIN agency_cache c USING(agency_name)
+         WHERE d.kind != 'external'`,
       )
       .all<AgencyCacheRow>();
 
     for (const row of results ?? []) {
       try {
+        if (!row.response_data && !row.last_error) continue;
+        const raw: AgencyData = row.response_data
+          ? JSON.parse(row.response_data)
+          : { name: row.agency_name, baseUrl: "", projects: [], departments: {}, error: null };
+        const status = !row.response_data
+          ? "Unavailable"
+          : row.expires_at < Date.now()
+            ? "Expired"
+            : row.last_error
+              ? "Cached"
+              : "Synced";
+        const projects =
+          status === "Expired"
+            ? []
+            : raw.projects.map(
+                ({
+                  ProjectID,
+                  ProjectName,
+                  ReferenceID,
+                  DepartmentID,
+                  DateOpen,
+                  DateClose,
+                  Description,
+                }) => ({
+                  ProjectID,
+                  ProjectName,
+                  ReferenceID,
+                  DepartmentID,
+                  DateOpen,
+                  DateClose,
+                  Description,
+                }),
+              );
+        const departments = Object.fromEntries(
+          Object.entries(raw.departments).map(([key, { DepartmentID, DepartmentName }]) => [
+            key,
+            { DepartmentID, DepartmentName },
+          ]),
+        );
         map.set(row.agency_name, {
-          data: JSON.parse(row.response_data) as AgencyData,
+          status,
+          data: {
+            name: row.agency_name,
+            baseUrl: raw.baseUrl,
+            projects,
+            departments,
+            error: row.last_error
+              ? "Last portal check failed"
+              : status === "Expired"
+                ? "Waiting for a fresh copy"
+                : null,
+          },
           fetchedAt: row.fetched_at,
         });
       } catch {
@@ -55,7 +108,7 @@ export async function readCachedAgencies(
 export async function upsertAgencyCache(
   db: D1Database,
   data: AgencyData,
-  ttlMs: number
+  ttlMs: number,
 ): Promise<void> {
   const now = Date.now();
   await db
@@ -65,7 +118,7 @@ export async function upsertAgencyCache(
        ON CONFLICT(agency_name) DO UPDATE SET
          response_data = excluded.response_data,
          fetched_at = excluded.fetched_at,
-         expires_at = excluded.expires_at`
+         expires_at = excluded.expires_at`,
     )
     .bind(data.name, JSON.stringify(data), now, now + ttlMs)
     .run();

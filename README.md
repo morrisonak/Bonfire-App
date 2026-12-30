@@ -1,6 +1,6 @@
 # Bonfire App
 
-A procurement opportunity aggregator that pulls open solicitations from 50+ government and public agency portals powered by Bonfire Hub. Search, filter, sort, and export opportunities across federal, state, county, city, university, healthcare, transit, and utility agencies.
+A procurement opportunity aggregator that pulls open solicitations from 695 portals powered by Bonfire Hub. Search, filter, sort, and export opportunities across federal, state, county, city, university, healthcare, transit, and utility agencies.
 
 [Open the live app](https://bonfire-app.jmorrison.workers.dev/)
 
@@ -8,12 +8,12 @@ A procurement opportunity aggregator that pulls open solicitations from 50+ gove
 
 ## Features
 
-- **Multi-Agency Aggregation** - Fetches open opportunities from 50+ agencies in a single view
+- **Multi-Agency Aggregation** - Fetches open opportunities from 695 portals in a single view
 - **Search & Filter** - Search by project name, reference ID, or description; filter by days until close, category, or agency
 - **Sorting** - Sort by close date, open date, agency name, or department
 - **Export** - Download results as CSV or JSON
 - **Agency Categories** - Federal, State, County, City, University, Healthcare, Transit, Utility, Regional, International
-- **Edge Caching** - KV-backed 5-minute cache per agency for fast repeat loads
+- **Edge Caching** - D1-backed rotation with 24-hour expiration
 - **Dark Mode** - System-aware with manual toggle
 - **Responsive** - Mobile and desktop layouts
 
@@ -22,7 +22,6 @@ A procurement opportunity aggregator that pulls open solicitations from 50+ gove
 - **Framework**: [React Router v7](https://reactrouter.com/) with SSR
 - **Runtime**: [Cloudflare Workers](https://workers.cloudflare.com/) (edge compute)
 - **Database**: [Cloudflare D1](https://developers.cloudflare.com/d1/) (SQLite)
-- **Cache**: [Cloudflare KV](https://developers.cloudflare.com/kv/)
 - **UI**: [Tailwind CSS v4](https://tailwindcss.com/) + [shadcn/ui](https://ui.shadcn.com/)
 - **Language**: TypeScript 5.7 (strict mode)
 - **Package Manager**: [Bun](https://bun.sh/)
@@ -42,29 +41,20 @@ A procurement opportunity aggregator that pulls open solicitations from 50+ gove
 bun install --frozen-lockfile
 ```
 
-### Database Setup
+### Directory and data collection
+
+The December 30, 2026 United States filter in Agency Explorer returned 698 unique domains. Of those, 692 are Bonfire portals and six are links to external publishers. Three additional legacy portals remain active. This is a snapshot of the directory filter. Some entries are sandbox or training portals. Categories are approximate.
+
+Each key in `app/config/directory.json` is a domain. Values are display name, category, region, type and original directory name. Preserve the display name for existing D1 cache keys. A one-minute cron rotates through public `/PublicPortal/getOpenPublicOpportunitiesSectionData` calls with pacing and shared rate-limit cooldown. Both the app and RailScout use D1. The collector does not use browser sessions. Listings expire after 24 hours. Verify closing times at the agency.
+
+### Database setup and directory updates
+
+Use Node 22+ to generate the D1 import. The SQL upserts metadata without resetting sync history. Run the first command for new migrations.
 
 ```bash
-wrangler d1 migrations apply bonfire-cache
-```
-
-### Development
-
-```bash
-bun run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173).
-
-### Verify changes locally
-
-Run the same checks as CI before deploying.
-
-```bash
-bun run typecheck
-bun run lint
-bun run test
-bun run build
+wrangler d1 migrations apply bonfire-cache --remote
+node scripts/directory-sql.mjs > /tmp/bonfire-directory.sql
+wrangler d1 execute bonfire-cache --remote --file=/tmp/bonfire-directory.sql
 ```
 
 ### Production
@@ -82,15 +72,15 @@ app/
     home.tsx              # Main opportunities browser
   components/
     navbar.tsx            # Navigation with dark mode toggle
-    agency-selector.tsx   # Grouped agency dropdown
+    agency-selector.tsx   # Searchable agency directory
     search-filters.tsx    # Search, filter, sort controls
     project-card.tsx      # Opportunity card
     pagination-controls.tsx
     ui/                   # shadcn/ui primitives
   config/
-    agencies.ts           # 50+ agency configurations
+    agencies.ts           # Directory and API configuration
   lib/
-    api-client.ts         # Bonfire Hub API client with KV caching
+    api-client.ts         # Bonfire Hub public JSON client
     project-utils.ts      # Filtering and sorting logic
     date-utils.ts         # Date formatting
     export-utils.ts       # CSV/JSON export
@@ -99,6 +89,7 @@ workers/
   app.ts                  # Cloudflare Workers entry point
 migrations/
   0001_cache_schema.sql   # D1 schema
+  0002_directory.sql      # Agency metadata and collector state
 ```
 
 ## License

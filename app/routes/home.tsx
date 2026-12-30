@@ -4,7 +4,7 @@ import type { Route } from "./+types/home";
 import type { AgencyData, SortOption } from "~/lib/types";
 import { agencies } from "~/config/agencies";
 import { readCachedAgencies } from "~/lib/cache-store";
-import { getDaysUntilClose } from "~/lib/date-utils";
+import { getDaysUntilClose, portalDate } from "~/lib/date-utils";
 import { Navbar } from "~/components/navbar";
 import { AgencySelector } from "~/components/agency-selector";
 import { SearchFilters } from "~/components/search-filters";
@@ -42,8 +42,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const { env } = context.cloudflare;
   const url = new URL(request.url);
 
-  const agency = url.searchParams.get("agency") ?? "all";
-  const q = url.searchParams.get("q") ?? "";
   const sortBy = parseSort(url.searchParams.get("sort"));
 
   const withinRaw = url.searchParams.get("within");
@@ -55,33 +53,20 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const pageSizeRaw = Number(url.searchParams.get("pageSize") ?? "20");
   const pageSize = clampInt(pageSizeRaw, { min: 5, max: 200 });
 
-  // Only surface the selected agency instead of all 70 when viewing a single one
-  const agenciesToShow =
-    agency === "all"
-      ? agencies
-      : agencies.filter((a) => a.name === agency);
-
-  // Read-only: serve whatever the background warmer has cached in D1. User
-  // requests never hit bonfirehub directly, so they're instant and can't be
-  // rate-limited. Agencies the warmer hasn't reached yet show no opportunities
-  // (not an error) until their first successful fetch lands in the cache.
+  // Keep the full selector available even when the URL targets a single buyer.
   const cached = await readCachedAgencies(env.DB);
-  const results: AgencyData[] = agenciesToShow.map(
-    (a) =>
-      cached.get(a.name)?.data ?? {
-        name: a.name,
-        baseUrl: a.baseUrl,
-        projects: [],
-        departments: {},
-        error: null,
-      }
-  );
+  const results: AgencyData[] = agencies.map(a => {
+    const row=cached.get(a.name);
+    return {
+      name:a.name, baseUrl:a.baseUrl, projects:row?.data.projects ?? [],
+      departments:row?.data.departments ?? {}, error:row?.data.error ?? null,
+      status:a.external ? "External" : row?.status ?? "Pending"
+    };
+  });
 
   return {
     results,
     state: {
-      agency,
-      q,
       sortBy,
       closingWithinDays,
       page,
@@ -92,16 +77,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
 // --- Prevent unnecessary re-fetches when only client-side filters change ---
 export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
-  const currentAgency = currentUrl.searchParams.get("agency") ?? "all";
-  const nextAgency = nextUrl.searchParams.get("agency") ?? "all";
-
-  // Only re-fetch from the server when the agency selection changes
-  if (currentAgency !== nextAgency) {
-    return true;
-  }
-
-  // For filter/sort/page changes, skip revalidation — the client already has the data
-  return false;
+  return currentUrl.pathname !== nextUrl.pathname;
 }
 
 // --- React Component ---
@@ -112,8 +88,8 @@ export default function Home() {
   const [errorBannerDismissed, setErrorBannerDismissed] = useState(false);
 
   // URL is the source of truth; loader state gives SSR defaults.
-  const selectedAgencyName = searchParams.get("agency") ?? defaultState.agency;
-  const searchFromURL = searchParams.get("q") ?? defaultState.q;
+  const selectedAgencyName = searchParams.get("agency") ?? "all";
+  const searchFromURL = searchParams.get("q") ?? "";
   const sortBy = parseSort(searchParams.get("sort") ?? defaultState.sortBy);
 
   // Local state for debounced search input
@@ -236,7 +212,8 @@ export default function Home() {
     let filtered = projectsWithAgency;
 
     if (query) {
-      filtered = filtered.filter(({ project }) =>
+      filtered = filtered.filter(({ project, agencyData }) =>
+        agencyData.name.toLowerCase().includes(query) ||
         project.ProjectName?.toLowerCase().includes(query) ||
         project.ReferenceID?.toLowerCase().includes(query) ||
         project.Description?.toLowerCase().includes(query)
@@ -256,7 +233,7 @@ export default function Home() {
       if (!dateStr) return fallback;
       let ts = dateCache.get(dateStr);
       if (ts === undefined) {
-        ts = new Date(dateStr).getTime();
+        ts = portalDate(dateStr).getTime();
         dateCache.set(dateStr, ts);
       }
       return ts;
@@ -327,6 +304,11 @@ export default function Home() {
             onChange={(val) => setParam("agency", val)}
           />
         </div>
+
+        <p className="text-center text-xs text-gray-600 dark:text-gray-400">
+          {data.filter(a=>a.status==="Synced"||a.status==="Cached").length} of {agencies.filter(a=>!a.external).length} portals cached · {agencies.filter(a=>a.external).length} external directories
+        </p>
+        {selectedAgency && <a className="text-center text-blue-700 dark:text-blue-300 underline" href={selectedAgency.baseUrl.replace("/opportunities/","/")} target="_blank" rel="noreferrer">Visit {selectedAgency.name} ↗</a>}
 
         {/* Error banner for all agencies view */}
         {isAllAgenciesView && agenciesWithErrors.length > 0 && !errorBannerDismissed && (
@@ -411,7 +393,10 @@ export default function Home() {
         ) : (
           <div className="flex flex-col items-center gap-4 mt-6 p-8 bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-800 shadow-sm">
             <p className="text-center text-gray-500 dark:text-gray-400">
-              No projects found matching your filters.
+              {selectedAgency?.status==="External" ? "This directory publishes opportunities on its own website." :
+               selectedAgency?.status==="Pending" ? "This portal is waiting for its first refresh." :
+               selectedAgency?.error ? "This portal has no available results right now." :
+               "No projects found matching your filters."}
             </p>
             <Button
               variant="outline"

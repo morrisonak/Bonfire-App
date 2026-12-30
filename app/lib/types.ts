@@ -15,6 +15,10 @@ export type AgencyCategory =
   | "international";
 
 export interface Agency {
+  domain: string;
+  label: string;
+  region: string;
+  external: boolean;
   name: string;
   apiUrl: string;
   baseUrl: string;
@@ -37,6 +41,7 @@ export interface Department {
 }
 
 export interface AgencyData {
+  status?: string;
   name: string;
   baseUrl: string;
   projects: Project[];
